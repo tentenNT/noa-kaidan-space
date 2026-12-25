@@ -10,8 +10,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
+import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
+import type { Actions } from "../../server/src/actions";
 import { api, type ApiResponse } from "./api";
 import { parseMarkdown, type MdInline } from "./markdown";
+
+const FIELDS = actionFields<typeof Actions>();
 
 type StoryMeta = ApiResponse<typeof api, "liststories">["stories"][number];
 
@@ -293,6 +297,7 @@ export function App() {
 
           <div className="flex gap-2">
             <input
+              {...FIELDS.liststories.query}
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
