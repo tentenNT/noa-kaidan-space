@@ -348,3 +348,93 @@ describe("削除アクションのDB状態遷移", () => {
     expect(list.stories.map((s) => s.id)).toEqual([direct.id]);
   });
 });
+
+describe("非表示の再登録と解除（unhidestory）", () => {
+  const readerViewer = {
+    source: "peer",
+    delegate: "agent",
+    role: "view",
+    museId: TEST_AUTHOR_MUSE_ID,
+    isOwner: false,
+  };
+  const pageViewer = { source: "local", isOwner: true };
+  const sharedLinkViewer = { source: "cloudflare", isOwner: false };
+
+  test("重複登録では非表示が維持され、応答の hidden で判別できる", async () => {
+    const a = await appendStory();
+    expect(a).toMatchObject({ created: true, hidden: false });
+
+    await Actions.hidestory.handler(editorCtx(), { id: a.id } as never);
+    expect((await storyRow(a.id))?.hidden).toBe(1);
+
+    // 全項目同一の再登録は既存IDを返し、非表示は自動解除されない。
+    const again = await appendStory();
+    expect(again).toMatchObject({ id: a.id, created: false, hidden: true });
+    expect((await storyRow(a.id))?.hidden).toBe(1);
+    const list = await Actions.liststories.handler(editorCtx(), {
+      query: "",
+      tag: "",
+      fearLevel: null,
+    } as never);
+    expect(list.stories).toHaveLength(0);
+  });
+
+  test("所有者だけが非表示を解除でき、解除後は一覧・本文に戻る", async () => {
+    const a = await appendStory();
+    await Actions.hidestory.handler(editorCtx(), { id: a.id } as never);
+
+    // 読者（view）・一般作者（use）・ページ直接・共有リンク相当は不可。
+    for (const viewer of [readerViewer, noaViewer, pageViewer, sharedLinkViewer]) {
+      await expect(
+        Actions.unhidestory.handler(ctxFor(viewer), { id: a.id } as never),
+      ).rejects.toThrow("所有者側");
+      expect((await storyRow(a.id))?.hidden).toBe(1);
+    }
+
+    const result = await Actions.unhidestory.handler(editorCtx(), { id: a.id } as never);
+    expect(result).toEqual({ ok: true, id: a.id, hidden: false, changed: true });
+    expect((await storyRow(a.id))?.hidden).toBe(0);
+    const list = await Actions.liststories.handler(editorCtx(), {
+      query: "",
+      tag: "",
+      fearLevel: null,
+    } as never);
+    expect(list.stories.map((s) => s.id)).toEqual([a.id]);
+    const got = await Actions.getstory.handler(editorCtx(), { id: a.id } as never);
+    expect(got.story?.id).toBe(a.id);
+
+    // 既に表示中の話への解除は冪等に成功する。
+    const again = await Actions.unhidestory.handler(editorCtx(), { id: a.id } as never);
+    expect(again).toEqual({ ok: true, id: a.id, hidden: false, changed: false });
+    expect((await storyRow(a.id))?.hidden).toBe(0);
+  });
+
+  test("存在しない話と削除処理中の話は解除できない", async () => {
+    await expect(
+      Actions.unhidestory.handler(editorCtx(), { id: 9999 } as never),
+    ).rejects.toThrow("対象の話がありません");
+
+    const a = await appendStory();
+    await Actions.deletestory.handler(editorCtx(), { id: a.id } as never);
+    expect((await storyRow(a.id))?.deletionState).toBe("pending");
+    await expect(
+      Actions.unhidestory.handler(editorCtx(), { id: a.id } as never),
+    ).rejects.toThrow("削除処理中");
+    // 削除待ちのまま非表示で、一覧にも戻らない。
+    expect((await storyRow(a.id))?.hidden).toBe(1);
+    expect((await storyRow(a.id))?.deletionState).toBe("pending");
+
+    // 削除失敗（failed）の間も解除できない。
+    await Actions.confirmstorydeletion.handler(editorCtx(), {
+      id: a.id,
+      fileDeleted: false,
+      error: "ファイルが見つかりませんでした。",
+    } as never);
+    expect((await storyRow(a.id))?.deletionState).toBe("failed");
+    await expect(
+      Actions.unhidestory.handler(editorCtx(), { id: a.id } as never),
+    ).rejects.toThrow("削除処理中");
+    expect((await storyRow(a.id))?.hidden).toBe(1);
+    expect((await storyRow(a.id))?.deletionState).toBe("failed");
+  });
+});

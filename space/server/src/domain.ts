@@ -98,7 +98,7 @@ export function executorOf(viewer: ViewerLike): Executor | null {
   return null;
 }
 
-/** 非表示・削除・レジストリ管理を実行できるか（所有者側だけ）。 */
+/** 非表示・非表示解除・削除・レジストリ管理を実行できるか（所有者側だけ）。 */
 export function canModerateStories(viewer: ViewerLike): boolean {
   return isOwnerClaudeViewer(viewer);
 }
@@ -322,6 +322,32 @@ export function canConfirmDeletion(row: { deletionState: string }): boolean {
 /** ファイル削除の成否を受けた次の状態。成功時はDBレコード自体を消す。 */
 export function nextDeletionState(fileDeleted: boolean): "deleted" | "failed" {
   return fileDeleted ? "deleted" : "failed";
+}
+
+// --- 非表示解除 -------------------------------------------------------------
+//
+// 同一内容の再登録では非表示を自動解除しない（意図しない再公開を
+// 防ぐ）。誤操作で非表示にした話の復旧は、所有者側だけが実行できる
+// 明示的な unhidestory で行う。削除処理中（削除待ち・削除失敗）の話は
+// 解除して一覧へ戻さない。既に表示中の話への解除は冪等に成功とする。
+
+export type UnhidePlan =
+  | { action: "unhide" }
+  | { action: "already-visible" }
+  | { action: "abort"; error: string };
+
+export function planUnhide(
+  row: { hidden: number; deletionState: string } | null | undefined,
+): UnhidePlan {
+  if (!row) return { action: "abort", error: "対象の話がありません。" };
+  if (row.deletionState !== "") {
+    return {
+      action: "abort",
+      error: "削除処理中の話は非表示を解除できません。削除の確定または再試行を先に行ってください。",
+    };
+  }
+  if (row.hidden === 0) return { action: "already-visible" };
+  return { action: "unhide" };
 }
 
 // --- 重複判定ハッシュ -------------------------------------------------------

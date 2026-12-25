@@ -5,6 +5,7 @@
 //   getstory             … id 指定で本文と「編集者より」を返す
 //   appendstory          … 話を1件追加する（追加専用・冪等）
 //   hidestory            … 非表示にする（所有者側だけ）
+//   unhidestory          … 非表示を解除する（所有者側だけ）
 //   deletestory          … 削除を開始する（所有者側だけ）。正本ファイルと
 //                          DBの両方を消す状態遷移の入口
 //   confirmstorydeletion … 正本ファイル削除の成否を報告して削除を確定する
@@ -35,6 +36,7 @@ import {
   matchesFilter,
   nextDeletionState,
   planDeletion,
+  planUnhide,
   resolveAppend,
   validateAuthorUpsert,
   type AuthorEntry,
@@ -214,12 +216,13 @@ export const Actions = {
 
   appendstory: defineAction({
     description:
-      "怪談を1件追加する（追加専用）。既存の話の上書き・削除はできない。作者は authorMuseId（作者レジストリのキー）で指定し、表示作者名はサーバーがレジストリから決める。作者名そのものは受け付けない。作者指定が無ければ作者＝実行者（直接登録）。他者を作者に指定できるのは編集者（てんこ）だけ（代理登録）。「編集者より」と正本ファイルの対応付け（canonicalPath）も編集者だけが付けられ、編集者の登録では canonicalPath が必須。canonicalPath は1話にだけ割り当てられ、既に別の話に割り当てられたパスは拒否する。題名・あらすじ・本文・タグ・怖さ・作者・編集者より・語られた日付の全項目が同一の登録は新規作成せず {ok, id, created:false} を返す（冪等）。題名100字・あらすじ300字・本文30000字・編集者より1000字まで、タグ最大8件、怖さレベル1〜5。",
+      "怪談を1件追加する（追加専用）。既存の話の上書き・削除はできない。作者は authorMuseId（作者レジストリのキー）で指定し、表示作者名はサーバーがレジストリから決める。作者名そのものは受け付けない。作者指定が無ければ作者＝実行者（直接登録）。他者を作者に指定できるのは編集者（てんこ）だけ（代理登録）。「編集者より」と正本ファイルの対応付け（canonicalPath）も編集者だけが付けられ、編集者の登録では canonicalPath が必須。canonicalPath は1話にだけ割り当てられ、既に別の話に割り当てられたパスは拒否する。題名・あらすじ・本文・タグ・怖さ・作者・編集者より・語られた日付の全項目が同一の登録は新規作成せず {ok, id, created:false, hidden} を返す（冪等）。既存レコードが非表示でも再登録で自動解除はせず、応答の hidden: true で「登録済みだが非表示」を判別できる。非表示の解除は所有者側の unhidestory で明示的に行う。新規登録時の hidden は false。題名100字・あらすじ300字・本文30000字・編集者より1000字まで、タグ最大8件、怖さレベル1〜5。",
     request: appendStoryRequest,
     response: z.object({
       ok: z.literal(true),
       id: z.number(),
       created: z.boolean(),
+      hidden: z.boolean(),
       author: z.string(),
       authorMuseId: z.string(),
       registeredByMuseId: z.string(),
@@ -252,10 +255,12 @@ export const Actions = {
         throw canonicalPathTakenError(resolved.canonicalPath);
       }
       if (existing) {
+        // 冪等な重複登録。非表示でも自動解除はせず、hidden で状態を返す。
         return {
           ok: true as const,
           id: existing.id,
           created: false,
+          hidden: existing.hidden !== 0,
           author: existing.author,
           authorMuseId: existing.authorMuseId,
           registeredByMuseId: existing.registeredBy,
@@ -298,16 +303,17 @@ export const Actions = {
         if (!ownerNow) throw error;
         inserted = [];
       }
-      const row = inserted[0] ?? (await findByHash(ctx, contentHash));
+      const row = await findByHash(ctx, contentHash);
       if (!row) throw new Error("登録に失敗しました。もう一度試してください。");
       ctx.invalidateQueries();
       return {
         ok: true as const,
         id: row.id,
         created: inserted.length > 0,
-        author: resolved.author.displayName,
-        authorMuseId: resolved.author.museId,
-        registeredByMuseId: resolved.executor.key,
+        hidden: row.hidden !== 0,
+        author: row.author,
+        authorMuseId: row.authorMuseId,
+        registeredByMuseId: row.registeredBy,
       };
     },
   }),
@@ -326,6 +332,49 @@ export const Actions = {
         .returning({ id: schema.stories.id });
       ctx.invalidateQueries();
       return { ok: true as const, id: args.id, hidden: updated.length > 0 };
+    },
+  }),
+
+  unhidestory: defineAction({
+    description:
+      "話の非表示を明示的に解除する（所有者側のてんこ経由だけ）。通常の読者や一般の作者からは解除できない。同一内容の再登録では自動解除しないため、誤って非表示にした話の復旧はこの操作で行う。対象が存在しない場合と、削除処理中（削除待ち・削除失敗）の話はエラーで、状態は変わらない。既に表示中の話への解除は冪等に成功し、changed: false を返す。実際に解除した場合は changed: true。",
+    request: z.object({ id: z.number().int().positive() }),
+    response: z.object({
+      ok: z.literal(true),
+      id: z.number(),
+      hidden: z.literal(false),
+      changed: z.boolean(),
+    }),
+    async handler(ctx, args) {
+      requireModerate(ctx);
+      const row = await findStory(ctx, args.id);
+      const plan = planUnhide(row);
+      if (plan.action === "abort") throw new Error(plan.error);
+      // 条件付きUPDATEで原子的に守る。削除処理に入っていない
+      // （deletion_state が空の）レコードだけを対象にし、同時実行で
+      // 削除が始まった話を一覧へ戻してしまわない。
+      const updated = await ctx
+        .db<typeof schema>()
+        .update(schema.stories)
+        .set({ hidden: 0 })
+        .where(
+          and(eq(schema.stories.id, args.id), eq(schema.stories.deletionState, "")),
+        )
+        .returning({ id: schema.stories.id });
+      if (updated.length === 0) {
+        const rowNow = await findStory(ctx, args.id);
+        const planNow = planUnhide(rowNow);
+        if (planNow.action === "abort") throw new Error(planNow.error);
+        // 同時実行で先に解除されていた場合は冪等として通す。
+        return { ok: true as const, id: args.id, hidden: false as const, changed: false };
+      }
+      ctx.invalidateQueries();
+      return {
+        ok: true as const,
+        id: args.id,
+        hidden: false as const,
+        changed: plan.action === "unhide",
+      };
     },
   }),
 
