@@ -425,3 +425,21 @@ export function matchesFilter(
     .toLowerCase();
   return haystack.includes(q);
 }
+
+/**
+ * ページ上部のタグ絞り込みに出すタグ。
+ * 2話以上に付いたタグだけを返し、1話だけのタグは各作品の表示に留める。
+ * 同じ話の中で重複したタグは1回として数える。
+ */
+export function frequentTags(tagLists: string[][]): string[] {
+  const counts = new Map<string, number>();
+  for (const tags of tagLists) {
+    for (const tag of new Set(tags)) {
+      counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    }
+  }
+  return [...counts.entries()]
+    .filter(([, count]) => count >= 2)
+    .map(([tag]) => tag)
+    .sort();
+}

@@ -32,6 +32,7 @@ import {
   canonicalPathField,
   contentHashOf,
   fearLevelField,
+  frequentTags,
   isCanonicalPath,
   matchesFilter,
   nextDeletionState,
@@ -159,7 +160,7 @@ const authorOut = z.object({
 export const Actions = {
   liststories: defineAction({
     description:
-      "怪談の一覧用メタデータ（本文なし）を新しい順に返す。query は題名・あらすじ・本文・タグへの部分一致、tag と fearLevel（1〜5）で絞り込める。非表示・削除待ちの話は含めない。",
+      "怪談の一覧用メタデータ（本文なし）を新しい順に返す。query は題名・あらすじ・本文・タグへの部分一致、tag と fearLevel（1〜5）で絞り込める。filterTags は2話以上に付いたタグだけを返し、ページ上部の絞り込みに使う。非表示・削除待ちの話は含めない。",
     request: z.object({
       query: z.string().max(200).default(""),
       tag: z.string().max(30).default(""),
@@ -167,7 +168,7 @@ export const Actions = {
     }),
     response: z.object({
       stories: z.array(storyMetaOut),
-      allTags: z.array(z.string()),
+      filterTags: z.array(z.string()),
       total: z.number(),
     }),
     async handler(ctx, args) {
@@ -177,7 +178,7 @@ export const Actions = {
         .from(schema.stories)
         .where(eq(schema.stories.hidden, 0))
         .orderBy(desc(schema.stories.id));
-      const allTags = [...new Set(rows.flatMap((row) => parseTags(row.tags)))].sort();
+      const filterTags = frequentTags(rows.map((row) => parseTags(row.tags)));
       const filtered = rows.filter((row) =>
         matchesFilter(
           {
@@ -194,7 +195,7 @@ export const Actions = {
           },
         ),
       );
-      return { stories: filtered.map(toMeta), allTags, total: rows.length };
+      return { stories: filtered.map(toMeta), filterTags, total: rows.length };
     },
   }),
 

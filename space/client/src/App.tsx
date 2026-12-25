@@ -266,7 +266,7 @@ export function App() {
   }, [search, tag, fearLevel]);
 
   const stories = list.data?.stories ?? [];
-  const allTags = list.data?.allTags ?? [];
+  const filterTags = list.data?.filterTags ?? [];
   const total = list.data?.total ?? 0;
 
   const openRandom = () => {
@@ -348,7 +348,7 @@ export function App() {
             ))}
           </div>
 
-          {allTags.length > 0 && (
+          {filterTags.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-2">
               <button
                 type="button"
@@ -363,7 +363,7 @@ export function App() {
               >
                 タグ全部
               </button>
-              {allTags.map((t) => (
+              {filterTags.map((t) => (
                 <button
                   key={t}
                   type="button"
