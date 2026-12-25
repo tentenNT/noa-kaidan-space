@@ -6,6 +6,7 @@ import {
   contentHashOf,
   executorOf,
   fearLevelField,
+  frequentTags,
   isCanonicalPath,
   isRealCalendarDate,
   matchesFilter,
@@ -333,5 +334,21 @@ describe("matchesFilter（一覧の検索・絞り込み）", () => {
     expect(matchesFilter(story, { tag: "海" })).toBe(false);
     expect(matchesFilter(story, { fearLevel: 3 })).toBe(true);
     expect(matchesFilter(story, { fearLevel: 5 })).toBe(false);
+  });
+});
+
+describe("frequentTags（ページ上部のタグ絞り込み）", () => {
+  test("2話以上に付いたタグだけを返す", () => {
+    expect(
+      frequentTags([
+        ["当番", "夜"],
+        ["当番", "潮"],
+        ["空"],
+      ]),
+    ).toEqual(["当番"]);
+  });
+
+  test("同じ話の中の重複は1回として数える", () => {
+    expect(frequentTags([["月", "月"], ["駅"]])).toEqual([]);
   });
 });
