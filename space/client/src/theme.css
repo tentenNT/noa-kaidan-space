@@ -1,0 +1,78 @@
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+}
+
+:root {
+  color-scheme: light dark;
+  /* 夜の怪談集: 月明かりの紙、墨、黒い巻き角の黒、赤い瞳の赤、月の金 */
+  --bg: #e9e6da;
+  --surface: #f7f4ea;
+  --surface-alt: #ddd8c8;
+  --text: #23201c;
+  --dim: #6b6558;
+  --border: #c9c2ae;
+  --accent: #8c2f2f;
+  --on-accent: #fdf6ec;
+  --moon: #a97e2f;
+  --radius: 14px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface-alt);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+  --font-serif: "Hiragino Mincho ProN", "Hiragino Mincho Pro", "Yu Mincho",
+    "YuMincho", "Noto Serif JP", "Noto Serif CJK JP", serif;
+  --font-sans: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP",
+    "Noto Sans CJK JP", system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d0f14;
+    --surface: #161a22;
+    --surface-alt: #1f2531;
+    --text: #e8e2d4;
+    --dim: #9a9587;
+    --border: #2c3342;
+    --accent: #c94f4f;
+    --on-accent: #fdf6ec;
+    --moon: #d9b96a;
+  }
+}
+
+body {
+  font-family: var(--font-sans);
+  background: var(--bg);
+  color: var(--text);
+}
+
+input[type="search"]::-webkit-search-cancel-button {
+  display: none;
+}
+
+.font-mincho {
+  font-family: var(--font-serif);
+}
+
+/* Phone tap targets: at least 36px tall. */
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2.25rem;
+  }
+}
