@@ -348,7 +348,7 @@ export function App() {
             ))}
           </div>
 
-          {filterTags.length > 0 && (
+          {(filterTags.length > 0 || tag !== "") && (
             <div className="mt-2 flex flex-wrap gap-2">
               <button
                 type="button"
